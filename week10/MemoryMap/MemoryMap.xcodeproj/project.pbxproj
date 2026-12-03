@@ -264,6 +264,8 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Sharing/AppInfo.plist;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take a photo to include in your private memory postcard.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Memory Map uses your location to show you on the map and place memories where you save them.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -296,6 +298,8 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Sharing/AppInfo.plist;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take a photo to include in your private memory postcard.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Memory Map uses your location to show you on the map and place memories where you save them.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

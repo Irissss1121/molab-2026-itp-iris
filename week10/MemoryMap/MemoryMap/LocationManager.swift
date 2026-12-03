@@ -4,6 +4,7 @@ import Foundation
 
 final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
+    private var isActive = false
     // Publishing location updates lets the map enable Add Memory when a coordinate arrives.
     @Published private(set) var location: CLLocation?
     @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined
@@ -16,32 +17,35 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     // Ask for permission on first use. Once access is granted, start receiving location updates.
-    func start() {
+    func start(requestPermission: Bool = false) {
+        isActive = true
         switch manager.authorizationStatus {
         case .notDetermined:
-            manager.requestWhenInUseAuthorization()
+            if requestPermission { manager.requestWhenInUseAuthorization() }
         case .authorizedWhenInUse, .authorizedAlways:
             manager.startUpdatingLocation()
         default:
-            stop()
+            manager.stopUpdatingLocation()
+            location = nil
         }
     }
 
     func stop() {
+        isActive = false
         manager.stopUpdatingLocation()
         location = nil
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorization = manager.authorizationStatus
-        if authorization != .notDetermined {
+        if isActive && authorization != .notDetermined {
             start()
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         // Core Location may send a cached reading first. Keep a valid reading from the last 30 seconds.
-        guard let latest = locations.last, latest.horizontalAccuracy >= 0,
+        guard isActive, let latest = locations.last, latest.horizontalAccuracy >= 0,
               abs(latest.timestamp.timeIntervalSinceNow) < 30 else { return }
         location = latest
     }
