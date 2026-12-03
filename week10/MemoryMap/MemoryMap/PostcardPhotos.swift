@@ -17,7 +17,7 @@ struct DraftPhoto: Identifiable, Sendable {
         thumbnail = photo.thumbnail
     }
 
-    nonisolated private init(image: Data, thumbnail: Data) {
+    nonisolated init(image: Data, thumbnail: Data) {
         self.id = UUID()
         self.image = image
         self.thumbnail = thumbnail

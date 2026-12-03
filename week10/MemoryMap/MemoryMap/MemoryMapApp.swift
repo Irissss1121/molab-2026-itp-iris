@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 import SwiftData
 
@@ -9,6 +10,12 @@ struct MemoryMapApp: App {
             ContentView()
         }
         // SwiftData stores memories on this device so they are available the next time the app opens.
-        .modelContainer(for: Memory.self)
+        .modelContainer(for: Memory.self) { result in
+            do {
+                try SamplePostcard.installIfNeeded(in: result.get())
+            } catch {
+                Logger().error("Could not prepare the sample postcards: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 }

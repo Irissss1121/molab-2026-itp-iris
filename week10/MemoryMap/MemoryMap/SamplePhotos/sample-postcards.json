@@ -1,0 +1,42 @@
+[
+  {
+    "date": "2026-11-29T15:12:00-05:00",
+    "latitude": 40.714414,
+    "longitude": -73.998131,
+    "mood": "Curious",
+    "note": "I walked past the same pink sign twice before I realized the street bent around it. By the third time I’d put my phone away.",
+    "photo": "sample-street",
+    "place": "Doyers Street",
+    "title": "Missed the turn"
+  },
+  {
+    "date": "2026-11-28T13:41:00-05:00",
+    "latitude": 40.704361,
+    "longitude": -73.990611,
+    "mood": "Wistful",
+    "note": "I was halfway up the steps when I heard the water again. Went back down and sat on the cold rocks until the next ferry went by.",
+    "photo": "sample-pebble",
+    "place": "Pebble Beach",
+    "title": "One more ferry"
+  },
+  {
+    "date": "2026-11-27T11:20:00-05:00",
+    "latitude": 40.72704,
+    "longitude": -73.98092,
+    "mood": "Amused",
+    "note": "Everyone was sitting in the shade except this one dog. He crossed the whole run, stopped in a square of light, and just stood there.",
+    "photo": "sample-dog",
+    "place": "Tompkins Square Dog Run",
+    "title": "He picked the sunny spot"
+  },
+  {
+    "date": "2026-11-25T14:36:00-05:00",
+    "latitude": 40.745936,
+    "longitude": -74.005974,
+    "mood": "Unhurried",
+    "note": "I could see the traffic between the leaves. Up here I could hear my shoes on the path. I let the next staircase go by.",
+    "photo": "sample-highline",
+    "place": "The High Line",
+    "title": "Took the long way"
+  }
+]

@@ -8,6 +8,19 @@ On Home, I swipe through the five newest postcards, starting with the latest. I 
 
 To try it in Xcode, open `MemoryMap.xcodeproj`, choose an iPhone simulator, and press Run. Drag a sample photo from Finder onto the simulator to add it to Photos. Use **Photo library** in the editor and pick a location manually if a simulated location isn’t set. To try the camera shutter, run the app on an iPhone.
 
+## Try the sample postcards
+
+On a fresh install, tap **Map** to see four New York City pins. Tap the curious face at Doyers Street to see the street photo, then tap **Turn over** to read the note. Try the wistful face at Pebble Beach, the amused face at the Tompkins Square Dog Run, or the relaxed face on the High Line to read three other moments.
+
+The four photos and fictional journal entries are bundled with the app. Opening the cards works without a photo import, a location fix, or the sharing service. An existing journal keeps its own collection. Samples can be edited or deleted, and deleted cards stay deleted when the app reopens.
+
+The following photos were resized for the app. Each bundled copy is available under the license linked beside it. Open **… → View full photo** on a postcard to see the photographer credit and source.
+
+- **Doyers Street Chinatown**, photographed by Beyond My Ken. [Original photograph](https://commons.wikimedia.org/wiki/File:Doyers_Street_Chinatown.jpg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- **View from Pebble Beach**, photographed by Kidfly182. [Original photograph](https://commons.wikimedia.org/wiki/File:View_from_Pebble_Beach.jpg) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- **Tompkins Big Dog Run**, photographed by David Shankbone. [Original photograph](https://commons.wikimedia.org/wiki/File:Tompkins_Big_Dog_Run.jpg) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- **High Line 20th Street looking downtown**, photographed by Beyond My Ken. [Original photograph](https://commons.wikimedia.org/wiki/File:High_Line_20th_Street_looking_downtown.jpg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+
 ## Write together
 
 Choose **Invite a friend** in the editor or in a saved card’s **…** menu. A new card needs a location, but you can invite someone before writing your own words. **Create invitation link** shares this card’s place, date, cover and your half. Send the link from the iOS share sheet. The first friend to submit a name, mood and note fills the other half in their browser. Both halves appear on the back of the same pin. Open the app to sync; pending edits retry when the server is reachable. Deleting a shared card also closes its link.
