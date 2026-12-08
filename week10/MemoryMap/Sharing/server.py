@@ -7,8 +7,11 @@ import json
 import os
 import re
 import socket
+import signal
+import subprocess
 import sqlite3
 import threading
+import queue
 from contextlib import closing
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -185,27 +188,107 @@ def initialize_database(path):
         db.commit()
 
 
+def serve_online(owner, guest):
+    """Publish just the guest listener. The app still talks to the Mac directly."""
+    # Use anonymous SSH with a dedicated known-hosts file. The Mac's own SSH keys stay unused.
+    command = [
+        "/usr/bin/ssh", "-F", "/dev/null", "-T", "-o", "BatchMode=yes", "-o", "IdentityAgent=none",
+        "-o", "IdentityFile=none", "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=12",
+        "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
+        "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile=guest-service.known_hosts",
+        "-R", f"80:127.0.0.1:{guest.server_port}", "nokey@localhost.run", "--", "--output", "json",
+    ]
+    tunnel = subprocess.Popen(command, cwd=owner.db_path.resolve().parent, stdout=subprocess.PIPE,
+                              stderr=None, text=True, stdin=subprocess.DEVNULL)
+    addresses = queue.Queue()
+
+    def read_addresses():
+        try:
+            for line in tunnel.stdout:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if event.get("type") == "run.localhost.tunnel.registered":
+                    host = event.get("subject", "")
+                    if re.fullmatch(r"[A-Za-z0-9.-]+", host):
+                        addresses.put("https://" + host)
+        finally:
+            addresses.put(None)
+
+    try:
+        threading.Thread(target=read_addresses, daemon=True).start()
+        print("Connecting the guest page to the internet…", flush=True)
+        try:
+            origin = addresses.get(timeout=40)
+        except queue.Empty:
+            origin = None
+        if not origin:
+            raise SystemExit("Could not connect to localhost.run. Check the Mac’s internet connection, then reopen Start Sharing.command.")
+        owner.guest_origin = guest.guest_origin = origin
+        for service in (owner, guest):
+            threading.Thread(target=service.serve_forever, daemon=True).start()
+        print("Ready. In the iPhone simulator, tap Invite, then Create invitation link.", flush=True)
+        print("Keep this window open and the Mac awake until your friend replies.", flush=True)
+        # The free service can rotate its address while it is running.
+        while True:
+            origin = addresses.get()
+            if origin is None:
+                raise SystemExit("Sharing stopped. Reopen the launcher and share the card’s latest link.")
+            owner.guest_origin = guest.guest_origin = origin
+    finally:
+        tunnel.terminate()
+        try:
+            tunnel.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            tunnel.kill()
+            tunnel.wait()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lan", action="store_true", help="Make the guest page and phone app endpoint available on this Wi-Fi")
     parser.add_argument("--address", help="Guest-facing hostname, e.g. My-Mac.local")
-    parser.add_argument("--public-url", help="Optional HTTPS origin forwarded to the guest port only")
-    parser.add_argument("--port", type=int, default=8769, help="Owner API port (guest page uses the next port)")
-    parser.add_argument("--db", type=Path, default=Path.home()/"Library"/"Application Support"/"Memory Map Sharing"/"cards.sqlite3")
+    online = parser.add_mutually_exclusive_group()
+    online.add_argument("--internet", action="store_true", help="Start a temporary public HTTPS guest page")
+    online.add_argument("--public-url", help="Optional HTTPS origin forwarded to the guest port only")
+    parser.add_argument("--port", type=int, help="Owner API port (local 8769, internet demo 8781; guest uses the next port)")
+    parser.add_argument("--db", type=Path)
     args = parser.parse_args()
+    if args.port is None:
+        args.port = 8781 if args.internet else 8769
     host = args.address or (socket.gethostname().rstrip(".") if args.lan else "localhost")
     origin = (args.public_url or ("http://"+host+":"+str(args.port+1))).rstrip("/")
     bind = "0.0.0.0" if args.lan else "127.0.0.1"
+    if args.db is None:
+        storage = Path.home() / "Library" / "Application Support" / "Memory Map Sharing"
+        args.db = storage / ("online-cards.sqlite3" if args.internet else "cards.sqlite3")
     args.db.parent.mkdir(parents=True, exist_ok=True)
     os.umask(0o077)
     initialize_database(args.db)
-    owner = ThreadingHTTPServer((bind, args.port), Invitations)
-    guest = ThreadingHTTPServer((bind, args.port+1), Invitations)
-    for server, audience in [(owner,"owner"),(guest,"c")]:
-        server.audience, server.db_path, server.guest_origin = audience, args.db, origin
-    print("App endpoint: http://"+host+":"+str(args.port)+" | Guest page: "+origin, flush=True)
-    threading.Thread(target=owner.serve_forever, daemon=True).start()
-    guest.serve_forever()
+    # Reserve both ports before opening the tunnel so it always targets this guest service.
+    guest_bind = "127.0.0.1" if args.internet else bind
+    try:
+        with ThreadingHTTPServer((bind, args.port), Invitations) as owner, \
+             ThreadingHTTPServer((guest_bind, args.port + 1), Invitations) as guest:
+            for service, audience in [(owner, "owner"), (guest, "c")]:
+                service.audience, service.db_path, service.guest_origin = audience, args.db, origin
+            if args.internet:
+                def stop(signum, frame):
+                    raise SystemExit(0)
+                signal.signal(signal.SIGTERM, stop)
+                signal.signal(signal.SIGHUP, stop)
+                if args.lan:
+                    print(f"Author iPhone endpoint: http://{host}:{args.port}", flush=True)
+                serve_online(owner, guest)
+            else:
+                print("App endpoint: http://"+host+":"+str(args.port)+" | Guest page: "+origin, flush=True)
+                threading.Thread(target=owner.serve_forever, daemon=True).start()
+                guest.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    except OSError as error:
+        raise SystemExit(f"Could not start sharing: {error}. Close any previous sharing window and try again.")
 
 
 if __name__ == "__main__":

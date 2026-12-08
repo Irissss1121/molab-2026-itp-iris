@@ -1,3 +1,4 @@
+import CoreImage.CIFilterBuiltins
 import Foundation
 import ImageIO
 import SwiftData
@@ -7,10 +8,13 @@ import SwiftUI
 @MainActor
 enum PostcardSharing {
     static var defaultServer: String {
+        // Existing cards keep their saved endpoint. Honor custom endpoints for new cards, too.
+        if let previous = UserDefaults.standard.string(forKey: "postcardSharingServer"),
+           !previous.isEmpty, previous != "http://localhost:8769" { return previous }
         #if targetEnvironment(simulator)
-        "http://localhost:8769"
+        return "http://localhost:8781"
         #else
-        ""
+        return ""
         #endif
     }
 
@@ -22,10 +26,16 @@ enum PostcardSharing {
         return url.scheme == "https" || (url.scheme == "http" && local) ? url : nil
     }
 
+    static func isLoopback(_ url: URL) -> Bool {
+        let host = url.host?.lowercased()
+        return ["localhost", "127.0.0.1", "::1", "[::1]"].contains { $0 == host }
+    }
+
     struct Guest: Decodable { let name, mood, note: String }
     struct Reply: Decodable { let link: URL; let revision: Int; let guest: Guest? }
     struct Failure: LocalizedError {
         let message: String
+        var status: Int? = nil
         var errorDescription: String? { message }
     }
 
@@ -71,14 +81,14 @@ enum PostcardSharing {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let reason = (try? JSONDecoder().decode([String: String].self, from: data))?["message"]
-            throw Failure(message: reason ?? "The sharing server could not complete this request.")
+            throw Failure(message: reason ?? "The sharing server could not complete this request.", status: (response as? HTTPURLResponse)?.statusCode)
         }
         return data
     }
 
-    static func sync(_ card: Memory) async throws {
+    static func sync(_ card: Memory, republish: Bool = false) async throws {
         guard let context = card.modelContext, let id = card.sharingID else { return }
-        let upload = card.uploadedRevision != card.sharingRevision
+        let upload = republish || card.uploadedRevision != card.sharingRevision
         var call = try request(card, method: upload ? "PUT" : "GET")
         if upload {
             call.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -110,11 +120,13 @@ struct InviteFriendView: View {
     let card: Memory
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    @AppStorage("postcardSharingServer") private var server = PostcardSharing.defaultServer
+    @AppStorage("postcardInviteEndpoint") private var server = PostcardSharing.defaultServer
     @AppStorage("postcardWriterName") private var writerName = ""
     @State private var busy = false
     @State private var problem: String?
     @State private var editingServer = false
+    @State private var checkedLink: URL?
+    @State private var canRepublish = false
 
     var body: some View {
         NavigationStack {
@@ -122,41 +134,81 @@ struct InviteFriendView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(card.placeLabel).font(.subheadline).foregroundStyle(JournalStyle.secondary)
                     Text("Write together").font(.largeTitle.bold()).tracking(-1.4)
-                    if let link = card.inviteLink.flatMap(URL.init(string:)) {
+                    if let link = checkedLink, link.absoluteString == card.inviteLink {
                         if let name = card.friendName {
                             Label(name + " added their half.", systemImage: "checkmark.circle")
+                        } else if PostcardSharing.isLoopback(link) {
+                            Text("Open the guest page here to try writing the other half.")
                         } else {
-                            Text("Send this link to one friend. They can add their mood and a note in a browser.")
-                        }
-                        ShareLink(item: link) {
-                            Label("Share invitation", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                        }.buttonStyle(JournalButton())
-                        Button("Open invitation in browser") { openURL(link) }
-                        Button("Check for a reply") { update() }.disabled(busy)
-                    } else {
-                        Text("Anyone with this link can see this card’s place, date, first photo and your words. The first friend to reply fills the second half.")
-                        TextField("Your name (optional)", text: $writerName)
-                            .textContentType(.givenName).textFieldStyle(.roundedBorder)
-                        if card.inviteLink == nil {
-                            DisclosureGroup("Sharing server", isExpanded: $editingServer) {
-                                TextField("https://… or http://My-Mac.local:8769", text: $server)
-                                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                                    .textFieldStyle(.roundedBorder).padding(.top, 8)
+                            Text("Your friend can scan this code or open the link in their browser.")
+                            if link.host?.lowercased().hasSuffix(".local") == true {
+                                Label("Join the same Wi-Fi as the Mac.", systemImage: "wifi")
+                                    .font(.subheadline).foregroundStyle(JournalStyle.secondary)
                             }
                         }
-                        Button(busy ? "Creating invitation…" : "Create invitation link") { update() }
-                            .buttonStyle(JournalButton()).disabled(busy)
+                        if !PostcardSharing.isLoopback(link) {
+                            if card.friendName == nil, let code = invitationCode(for: link) {
+                                Image(uiImage: code).interpolation(.none).resizable()
+                                    .scaledToFit().frame(width: 176, height: 176)
+                                    .padding(24).background(.white, in: JournalStyle.roundedShape)
+                                    .frame(maxWidth: .infinity)
+                                    .accessibilityLabel("Scan to open this postcard")
+                            }
+                            ShareLink(item: link) {
+                                Label("Share invitation", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                            }.buttonStyle(JournalButton())
+                        }
+                        Button("Open guest page") { openURL(link) }
+                        Button("Check for a reply") { update() }.disabled(busy)
+                    } else {
+                        if card.inviteLink != nil {
+                            if busy {
+                                ProgressView("Checking invitation…")
+                            } else if canRepublish && card.friendName == nil {
+                                Button("Create a new invitation link") { update(republish: true) }.buttonStyle(JournalButton())
+                            } else {
+                                Button("Refresh invitation") { update() }.buttonStyle(JournalButton())
+                            }
+                        } else {
+                            Text("Invite one friend to add a mood and a few words to this postcard. Anyone with the link can see this card and its cover photo.")
+                            TextField("Your name (optional)", text: $writerName)
+                                .textContentType(.givenName).textFieldStyle(.roundedBorder)
+                            Button(busy ? "Creating invitation…" : "Create invitation link") { update() }
+                                .buttonStyle(JournalButton()).disabled(busy)
+                        }
+                        DisclosureGroup("Connection settings", isExpanded: $editingServer) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("In Finder, double-click Sharing/Start Sharing.command on the Mac. Keep it open while your friend replies.")
+                                    .font(.footnote)
+                                TextField("Mac address", text: $server)
+                                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                                    .textFieldStyle(.roundedBorder).accessibilityLabel("Sharing server address")
+                            }.padding(.vertical, 8)
+                        }
                     }
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
                 }
                 .frame(maxWidth: 550).padding(22).frame(maxWidth: .infinity)
             }
             .background(JournalStyle.paper).foregroundStyle(JournalStyle.ink).tint(JournalStyle.ink)
+            .task {
+                // A new demo session can give this card a new public address.
+                if card.inviteLink != nil { update() }
+            }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 
-    private func update() {
+    // The code contains the same guest URL as the system share button.
+    private func invitationCode(for link: URL) -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(link.absoluteString.utf8)
+        guard let image = filter.outputImage,
+              let pixels = CIContext().createCGImage(image, from: image.extent) else { return nil }
+        return UIImage(cgImage: pixels)
+    }
+
+    private func update(republish: Bool = false) {
         guard !busy else { return }
         problem = nil
         if card.inviteLink == nil {
@@ -181,8 +233,21 @@ struct InviteFriendView: View {
         busy = true
         Task {
             defer { busy = false }
-            do { try await PostcardSharing.sync(card) }
-            catch { problem = "Couldn’t sync the invitation. Check that the sharing server is running. " + error.localizedDescription }
+            do {
+                try await PostcardSharing.sync(card, republish: republish)
+                checkedLink = card.inviteLink.flatMap(URL.init(string:))
+                canRepublish = false
+            } catch {
+                checkedLink = nil
+                canRepublish = (error as? PostcardSharing.Failure)?.status == 404
+                if canRepublish {
+                    problem = "This card hasn’t been shared from this server."
+                } else if error is URLError {
+                    problem = "Open Sharing/Start Sharing.command on the Mac, wait for Ready, then try again."
+                } else {
+                    problem = error.localizedDescription
+                }
+            }
         }
     }
 }

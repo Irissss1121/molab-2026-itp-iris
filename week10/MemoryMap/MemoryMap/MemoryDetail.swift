@@ -66,7 +66,14 @@ private struct PostcardView: View {
                     }
                     Spacer()
                     Menu {
-                        Button("Invite a friend", systemImage: "person.2", action: invite)
+                        Button("Invite a friend", systemImage: "person.2") {
+                            // A postcard from an older version may still need a place name.
+                            if (memory.placeName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                editing = true
+                            } else {
+                                invite()
+                            }
+                        }
                         Button("Edit postcard", systemImage: "pencil") { editing = true }
                         if photo != nil {
                             Button("View full photo", systemImage: "arrow.up.left.and.arrow.down.right") { enlarging = true }

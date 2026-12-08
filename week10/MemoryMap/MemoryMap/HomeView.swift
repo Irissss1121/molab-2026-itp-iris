@@ -43,6 +43,7 @@ struct HomeView: View {
                                 }.buttonStyle(.plain).foregroundStyle(JournalStyle.secondary)
                             }
                             PostcardStack(memories: Array(memories.prefix(5)), read: read)
+                                .id(memories.prefix(5).map(\.id))
                         }
                     }
                     Spacer(minLength: 22)
@@ -65,62 +66,84 @@ struct HomeView: View {
     }
 }
 
-// The scroll view handles paging. Each upcoming cover slides into its place in the pile.
+// Slots keep moving in either direction. Their indices wrap around the recent postcards.
 private struct PostcardStack: View {
     let memories: [Memory]
     let read: (Memory) -> Void
-    @State private var visibleID: Memory.ID?
+    @State private var frontSlot = 0
+    @State private var drag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var textSize
 
+    private func index(at slot: Int) -> Int {
+        (slot % memories.count + memories.count) % memories.count
+    }
+
+    private var direction: CGFloat { layoutDirection == .rightToLeft ? -1 : 1 }
+
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 0) {
-                ForEach(Array(memories.enumerated()), id: \.element.id) { index, memory in
-                    page(memory, index: index)
+        let index = index(at: frontSlot)
+        let front = memories[index]
+        GeometryReader { frame in
+            let width = max(1, frame.size.width)
+            // The preceding card sits just offscreen, ready for a backward swipe.
+            let first = memories.count == 1 ? frontSlot : frontSlot - 1
+            let last = frontSlot + min(2, memories.count - 1)
+            ZStack {
+                ForEach(first...last, id: \.self) { slot in
+                    let memory = memories[self.index(at: slot)]
+                    let position = CGFloat(slot - frontSlot) + drag
+                    let depth = min(2, max(0, position))
+                    let angle = depth <= 1 ? -2 * depth : -2 + 4 * (depth - 1)
+                    PostcardCover(memory: memory, photo: memory.orderedPhotos.first)
+                        .shadow(color: .black.opacity(0.10), radius: 3, y: 2)
+                        .padding(.horizontal, 7)
+                        .scaleEffect(1 - 0.045 * depth, anchor: .top)
+                        .rotationEffect(.degrees(reduceMotion ? 0 : angle))
+                        .offset(x: min(0, position) * width * direction, y: -15 * depth)
+                        .opacity(min(1, max(0, 3 - position)))
+                        .zIndex(Double(-slot))
+                        .transition(.identity)
                 }
-            }.scrollTargetLayout()
+            }
+            .padding(.top, memories.count > 1 ? 40 : 4).padding(.bottom, 7)
+            .frame(width: frame.size.width, height: frame.size.height)
+            .clipped().contentShape(Rectangle())
+            .onTapGesture { read(front) }
+            .simultaneousGesture(DragGesture(minimumDistance: 12)
+                .onChanged { value in
+                    let movement = value.translation
+                    guard memories.count > 1, abs(movement.width) > abs(movement.height) else { return }
+                    drag = min(1, max(-1, movement.width * direction / width))
+                }
+                .onEnded { value in
+                    let movement = value.translation
+                    let predicted = value.predictedEndTranslation.width * direction
+                    if abs(movement.width) > abs(movement.height), abs(drag) > 0.18 || abs(predicted) > width * 0.35 {
+                        advance(by: movement.width * direction < 0 ? 1 : -1)
+                    } else {
+                        advance(by: 0)
+                    }
+                })
         }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $visibleID)
         .aspectRatio(textSize.isAccessibilitySize ? 0.85 : 0.99, contentMode: .fit)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Open postcard, " + front.displayTitle)
+        .accessibilityValue("Postcard \(index + 1) of \(memories.count), \(front.placeLabel), \(front.moodCaption)")
+        .accessibilityAction { read(front) }
+        .accessibilityScrollAction { edge in
+            if edge == .leading { advance(by: -1) }
+            if edge == .trailing { advance(by: 1) }
+        }
     }
 
-    private func page(_ memory: Memory, index: Int) -> some View {
-        let description = "Postcard \(index + 1) of \(memories.count), \(memory.placeLabel), \(memory.moodCaption)"
-        return Button { read(memory) } label: {
-            PostcardCover(memory: memory, photo: memory.orderedPhotos.first)
+    private func advance(by step: Int) {
+        guard memories.count > 1 else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+            frontSlot += step
+            drag = 0
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open postcard, " + memory.displayTitle)
-        .accessibilityValue(Text(verbatim: description))
-        .accessibilityHidden(memory.id != (visibleID ?? memories.first?.id))
-        .padding(.horizontal, 7)
-        .shadow(color: .black.opacity(0.10), radius: 3, y: 2)
-        .containerRelativeFrame(.horizontal)
-        .visualEffect { [layoutDirection, reduceMotion] cover, geometry in
-            stacked(cover, in: geometry, direction: layoutDirection, reduceMotion: reduceMotion)
-        }
-        .padding(.top, memories.count > 1 ? 40 : 4)
-        .padding(.bottom, 7)
-        .zIndex(Double(memories.count - index))
-        .id(memory.id)
     }
-}
-
-// Work in page widths so a swipe has the same feel on different screen sizes.
-private nonisolated func stacked(_ cover: EmptyVisualEffect, in geometry: GeometryProxy,
-                                 direction: LayoutDirection, reduceMotion: Bool) -> some VisualEffect {
-    let x = geometry.frame(in: .scrollView(axis: .horizontal)).minX
-    let pages = x / max(1, geometry.size.width) * (direction == .rightToLeft ? -1 : 1)
-    let depth: CGFloat = min(2, max(0, pages))
-    let angle: Double = depth <= 1 ? -2 * Double(depth) : -2 + 4 * Double(depth - 1)
-    let scale: CGFloat = 1 - 0.045 * depth
-    let opacity = Double(min(1, max(0, 3 - pages)))
-    return cover.scaleEffect(scale, anchor: .top)
-        .rotationEffect(.degrees(reduceMotion ? 0 : angle))
-        .offset(x: pages > 0 ? -x : 0, y: -15 * depth)
-        .opacity(opacity)
 }
