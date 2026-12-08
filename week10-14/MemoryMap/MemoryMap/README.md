@@ -8,7 +8,7 @@ I built the Week 11 prototype in the existing Week 10 project and kept developin
 
 ## Try the app
 
-1. Open **week10/MemoryMap/MemoryMap.xcodeproj** in Xcode, select an iPhone simulator, and press Run.
+1. Open **week10-14/MemoryMap/MemoryMap.xcodeproj** in Xcode, select an iPhone simulator, and press Run.
 2. On a fresh install, open **Map** and tap the curious face at Doyers Street. Tap **Turn over** to read the note beside the postmark. From **Home**, swipe through recent cards or choose **View all** to search the archive.
 3. Tap **+** to write. Confirm a place name and pin, choose a mood, and add a photo or note. If the simulator has no location, choose a spot on the map. To test the photo library, drag a picture from Finder into the simulator first. To take a new photo, use an iPhone.
 
